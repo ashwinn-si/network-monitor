@@ -41,6 +41,7 @@ public struct MonitorCommands: Commands {
             }
             .disabled(status == nil || window?.isBusy("proxy") == true)
             Button("Open Capture Browser") { window?.openCaptureBrowser() }.disabled(status?.running != true)
+            Button("Guided Setup…") { window?.showsGuide = true }.disabled(window == nil)
             Button("Set Up Capture") { window?.selection = .setup }.disabled(window == nil)
         }
         CommandMenu("Request") {

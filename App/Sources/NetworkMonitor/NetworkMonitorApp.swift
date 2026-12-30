@@ -43,7 +43,7 @@ struct NetworkMonitorApp: App {
 
     var body: some Scene {
         Window("Network Monitor", id: "main") {
-            MonitorRootView(store: delegate.store)
+            MonitorRootView(store: delegate.store, opensGuideAtLaunch: true)
                 .frame(minWidth: 1000, minHeight: 620)
         }
         .defaultSize(width: 1360, height: 840)

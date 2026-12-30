@@ -5,7 +5,10 @@ import SwiftUI
 public struct MonitorRootView: View {
     @State private var window: WindowModel
 
-    public init(store: MonitorStore) { self.init(window: WindowModel(store: store)) }
+    /// `opensGuideAtLaunch`: the app passes true; previews and tests leave it off.
+    public init(store: MonitorStore, opensGuideAtLaunch: Bool = false) {
+        self.init(window: WindowModel(store: store, launchDefaults: opensGuideAtLaunch ? .standard : nil))
+    }
     package init(window: WindowModel) { _window = State(initialValue: window) }
 
     public var body: some View {
@@ -16,6 +19,8 @@ public struct MonitorRootView: View {
         }
         .frame(minWidth: 860, minHeight: 520)
         .modifier(WindowChrome(window: window))
+        .task { await window.offerGuideAtLaunch() }
+        .onChange(of: window.store.connectedBrowsers, initial: true) { window.rememberConnectedBrowsers() }
     }
 }
 
@@ -103,11 +108,12 @@ private struct WindowChrome: ViewModifier {
                 }
             }
             .focusedSceneValue(\.monitorWindow, window)
-            .alert("Something Went Wrong", isPresented: Binding(get: { window.errorMessage != nil }, set: { if !$0 { window.errorMessage = nil } })) {
+            .sheet(isPresented: $window.showsGuide) { GuideView(window: window) }
+            .alert("Something Went Wrong", isPresented: Binding(get: { window.errorMessage != nil && !window.showsGuide }, set: { if !$0 { window.errorMessage = nil } })) {
                 Button("OK") {}
             } message: { Text(verbatim: window.errorMessage ?? "") }
             .confirmationDialog("HTTPS Will Stop Working Until You Trust the Certificate", isPresented: $window.confirmsUntrustedProxy) {
-                Button("Show Setup") { window.showSetup(.mac) }
+                Button("Set Up…") { window.showsGuide = true }
                 Button("Turn On Anyway") { window.setSystemProxy(true, evenIfUntrusted: true) }
                 Button("Cancel", role: .cancel) {}
             } message: { Text("Browsers and apps on this Mac will report insecure connections while the system proxy is on and the certificate is not trusted.") }
@@ -159,7 +165,7 @@ private struct TrafficView: View {
         VStack(spacing: 0) {
             FilterBar(workspace: workspace) { tableFocus += 1 }
             Divider()
-            SplitPanes(fraction: $split, minTop: 110, minBottom: 190, showsBottom: workspace.showsInspector) { table } bottom: {
+            SplitPanes(fraction: $split, minTop: 110, minBottom: 190, showsBottom: workspace.showsInspector && workspace.list.scopeCount > 0) { table } bottom: {
                 InspectorView(window: window, workspace: workspace)
             }
         }
@@ -168,23 +174,40 @@ private struct TrafficView: View {
     private var table: some View {
         TrafficTable(list: workspace.list, window: window, showsSource: workspace.scope == .all, focusRequest: tableFocus) { workspace.showsInspector = true }
             .overlay {
-                if workspace.list.visibleCount == 0 { emptyState.background(Color(nsColor: .controlBackgroundColor)).padding(.top, 28) }
+                if workspace.list.visibleCount == 0 { emptyState.frame(maxWidth: .infinity, maxHeight: .infinity).background(Color(nsColor: .controlBackgroundColor)).padding(.top, 28) }
             }
     }
 
     @ViewBuilder private var emptyState: some View {
-        let list = workspace.list
-        VStack(spacing: 8) {
-            if list.scopeCount > 0 {
-                Text("No matching requests").font(.headline)
-                Button("Clear Search and Filters") { list.filter = TrafficFilter() }
-            } else {
-                Text("No requests yet").font(.headline)
-                Text(window.store.status.paused ? "Capturing is paused." : "New requests appear here as they happen.").foregroundStyle(.secondary)
-                if window.store.status.paused { Button("Resume") { window.togglePause() } }
+        let list = workspace.list, store = window.store
+        if list.scopeCount > 0 {
+            ContentUnavailableView {
+                Label("No Matching Requests", systemImage: "line.3.horizontal.decrease")
+            } description: {
+                Text("\(Format.requests(list.scopeCount)) hidden by the search or filters.")
+            } actions: { Button("Clear Search and Filters") { list.filter = TrafficFilter() } }
+        } else {
+            let scope = workspace.scope.workspace
+            let node = scope.flatMap { store.source($0.sourceID) }
+            let isClosed = scope.map { $0.tabID != nil && store.tab($0)?.tab?.isOpen != true } ?? false
+            let empty = EmptyState(state: CaptureState(store.status), scope: workspace.scope, name: scope.map { store.sourceName($0.sourceID) } ?? "",
+                                   kind: node?.source.kind, isClosed: isClosed)
+            ContentUnavailableView {
+                Label {
+                    Text(verbatim: empty.title)
+                } icon: {
+                    if let source = node?.source, !AppIdentity.icon(source).isTemplate {
+                        Image(nsImage: AppIdentity.icon(source)).resizable().frame(width: 48, height: 48)
+                    } else { Image(systemName: node.map { AppIdentity.symbol($0.source.kind) } ?? "tray") }
+                }
+            } description: { Text(verbatim: empty.detail) } actions: {
+                switch empty.action {
+                case .resume: Button("Resume") { window.togglePause() }
+                case .capture: CaptureButton(window: window)
+                case nil: EmptyView()
+                }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

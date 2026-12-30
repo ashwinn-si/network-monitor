@@ -40,6 +40,31 @@ enum Snapshots {
             try await capture(view, size: NSSize(width: width, height: height), dark: dark, wait: wait, to: folder.appending(path: "\(name)-\(dark ? "dark" : "light").png"))
         }
 
+        // The guide and empty states, on APIs of their own. No browser is opened and nothing is copied.
+        let fresh = MockMonitorAPI(backlog: 0, perSecond: 0)
+        let freshStore = MonitorStore(api: fresh)
+        func guide(_ store: MonitorStore, setup: String? = nil, error: String? = nil) -> MonitorRootView {
+            let model = WindowModel(store: store)
+            model.showsGuide = true
+            model.browserInSetup = setup
+            model.errorMessage = error
+            return MonitorRootView(window: model)
+        }
+        try await save("guide-1-nothing", guide(freshStore))
+        try await save("guide-1-error", guide(freshStore, error: "The certificate was not trusted because the password was not entered."))
+        try await save("guide-behind", MonitorRootView(window: WindowModel(store: freshStore)), width: 1000, height: 650)
+        fresh.preset { $0.certificateTrusted = true }
+        try await save("guide-2-trusted", guide(freshStore))
+        fresh.preset { $0.systemProxy = true }
+        try await save("guide-3-browser-steps", guide(freshStore, setup: "com.ardia.browser"))
+        try await save("empty-all", MonitorRootView(window: WindowModel(store: freshStore)), width: 1000, height: 650)
+        api.preset { $0.certificateTrusted = true; $0.systemProxy = true }
+        try await save("guide-4-done", guide(store))
+        let quiet = SidebarItem.scope(.source("app:com.ardia.browser"))
+        try await save("empty-browser", WorkspaceWindowView(window: WindowModel(store: freshStore, selection: quiet)), width: 1000, height: 650)
+        api.preset { $0.systemProxy = false }
+        try await save("empty-not-captured", MonitorRootView(window: root(quiet)), width: 1000, height: 650)
+        api.preset { $0.systemProxy = true }
         try await save("traffic", MonitorRootView(window: root(.all) { $0.workspace(.all).list.selection = last { $0.path.hasPrefix("/api/v2/products") } }))
         try await save("traffic-1000x650", MonitorRootView(window: root(.all) { $0.workspace(.all).list.selection = last { $0.state == .tlsFailed } }), width: 1000, height: 650)
         try await save("browser", MonitorRootView(window: root(.scope(.source(chrome))) { $0.workspace(.scope(.source(chrome))).list.selection = last { $0.host == "images.example.com" } }))

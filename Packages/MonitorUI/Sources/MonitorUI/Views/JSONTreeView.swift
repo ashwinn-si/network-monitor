@@ -77,9 +77,9 @@ struct JSONTreeView: NSViewRepresentable {
 
         func outlineView(_ outlineView: NSOutlineView, viewFor tableColumn: NSTableColumn?, item: Any) -> NSView? {
             guard let tableColumn, let node = item as? JSONNode else { return nil }
-            let cell: NSTableCellView
-            if let reused = outlineView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? NSTableCellView { cell = reused } else {
-                cell = NSTableCellView()
+            let cell: JSONCell
+            if let reused = outlineView.makeView(withIdentifier: tableColumn.identifier, owner: nil) as? JSONCell { cell = reused } else {
+                cell = JSONCell()
                 cell.identifier = tableColumn.identifier
                 let label = NSTextField(labelWithString: "")
                 label.lineBreakMode = .byTruncatingTail
@@ -96,10 +96,16 @@ struct JSONTreeView: NSViewRepresentable {
             guard let label = cell.textField else { return cell }
             if tableColumn.identifier.rawValue == "key" {
                 label.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
+                cell.color = .labelColor
                 label.stringValue = String((node.key ?? "").prefix(300))
             } else {
                 label.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-                label.textColor = node.isContainer || node.kind == .null ? .secondaryLabelColor : .labelColor
+                cell.color = switch node.kind {
+                case .string: Palette.string
+                case .number: Palette.number
+                case .bool, .null: Palette.literal
+                case .object, .array, .range: .secondaryLabelColor
+                }
                 label.stringValue = node.preview
             }
             return cell
@@ -132,6 +138,13 @@ struct JSONTreeView: NSViewRepresentable {
             }
         }
     }
+}
+
+/// Takes the highlight's text colour while selected, so values stay readable.
+private final class JSONCell: NSTableCellView {
+    var color = NSColor.labelColor { didSet { apply() } }
+    override var backgroundStyle: NSView.BackgroundStyle { didSet { apply() } }
+    private func apply() { textField?.textColor = backgroundStyle == .emphasized ? .alternateSelectedControlTextColor : color }
 }
 
 final class JSONOutlineView: NSOutlineView {

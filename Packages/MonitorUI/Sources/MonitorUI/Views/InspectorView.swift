@@ -59,18 +59,28 @@ private struct DetailView: View {
     }
 }
 
+private struct Badge: View {
+    var text: String
+    var color: NSColor
+    init(_ text: String, _ color: NSColor) { self.text = text; self.color = color }
+    var body: some View {
+        Text(verbatim: text).fontWeight(.semibold).foregroundStyle(Color(nsColor: color)).lineLimit(1).fixedSize()
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Color(nsColor: color).opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
+    }
+}
+
 private struct SummaryBar: View {
     let window: WindowModel
     let detail: ExchangeDetail
 
     var body: some View {
         let s = detail.summary
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(verbatim: s.method).fontWeight(.semibold).foregroundStyle(Color(nsColor: Palette.method(s.method)))
-                Text(verbatim: s.statusDescription).fontWeight(.semibold).foregroundStyle(Color(nsColor: Palette.status(s))).lineLimit(1)
-                    .layoutPriority(1)
-                Text(verbatim: facts).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Badge(s.method, Palette.method(s.method))
+                Badge(s.statusDescription, Palette.status(s))
+                Text(verbatim: facts).font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail).help(facts)
                 Spacer(minLength: 0)
                 Menu("Copy") {
                     Button("URL") { Pasteboard.copy(s.url) }
@@ -84,11 +94,18 @@ private struct SummaryBar: View {
                 }
                 .fixedSize().controlSize(.small)
             }
-            Text(verbatim: String(s.url.prefix(4000))).font(.system(size: 12, design: .monospaced)).lineLimit(2).truncationMode(.middle)
+            Text(address(s)).font(.system(size: 13, design: .monospaced)).lineLimit(2).truncationMode(.middle)
                 .textSelection(.enabled).help(String(s.url.prefix(2000))).accessibilityLabel("URL")
             if s.state == .tlsFailed || s.state == .failed || s.state == .aborted { problem(s) }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(.horizontal, 12).padding(.vertical, 10)
+    }
+
+    /// The host stands out; it answers "who is this going to?".
+    private func address(_ s: ExchangeSummary) -> AttributedString {
+        var text = AttributedString(String(s.url.prefix(4000)))
+        if let host = text.range(of: s.host) { text[host].font = .system(size: 13, weight: .semibold, design: .monospaced) }
+        return text
     }
 
     @ViewBuilder private func problem(_ s: ExchangeSummary) -> some View {
@@ -121,11 +138,11 @@ private struct SummaryBar: View {
         if let size = s.responseSize { facts.append("\(Format.bytes(size)) received") }
         if s.requestSize > 0 { facts.append("\(Format.bytes(s.requestSize)) sent") }
         facts.append(Format.time(s.startedAt))
+        if s.modified { facts.append("Changed by a cookie rule") }
         var from = s.source.name
         if let tab = s.tabID { from += ", " + window.store.tabName(sourceID: s.source.id, tabID: tab) }
         facts.append(from)
         if let version = detail.httpVersion { facts.append(version) }
-        if s.modified { facts.append("changed by a cookie rule") }
         return facts.joined(separator: "  ·  ")
     }
 

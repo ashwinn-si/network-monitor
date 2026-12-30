@@ -46,7 +46,11 @@ enum AppIdentity {
 
     /// Browsers the companion extension can be loaded into.
     static func supportsExtension(_ source: Source) -> Bool {
-        guard let id = source.bundleID?.lowercased() else { return false }
+        source.bundleID.map(supportsExtension(bundleID:)) ?? false
+    }
+
+    nonisolated static func supportsExtension(bundleID: String) -> Bool {
+        let id = bundleID.lowercased()
         return ["com.google.chrome", "com.ardia.browser", "company.thebrowser.", "com.brave.browser", "com.microsoft.edgemac", "org.chromium.", "com.vivaldi.", "com.operasoftware."]
             .contains { id.hasPrefix($0) }
     }

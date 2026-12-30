@@ -10,7 +10,7 @@ struct SidebarView: View {
         let store = window.store
         List(selection: $window.selection) {
             Row("All Traffic", symbol: "tray.full", count: store.total).tag(SidebarItem.all)
-            Label { Text("Set Up Capture") } icon: { Image(systemName: "gearshape.2").foregroundStyle(.secondary) }.tag(SidebarItem.setup)
+            Label { Text("Set Up Capture") } icon: { SidebarSymbol("gearshape.2") }.tag(SidebarItem.setup)
             if !store.browsers.isEmpty {
                 Section("Browsers") { ForEach(store.browsers) { BrowserRows(window: window, node: $0) } }
             }
@@ -22,6 +22,9 @@ struct SidebarView: View {
             }
         }
         .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) { Divider(); CaptureIndicator(window: window) }.background(Color(nsColor: .windowBackgroundColor))
+        }
         .contextMenu(forSelectionType: SidebarItem.self) { items in
             if let scope = items.first?.workspace { Button("Open in New Window") { openWindow(id: "workspace", value: scope) } }
         } primaryAction: { items in
@@ -35,7 +38,7 @@ struct SidebarView: View {
         var count: Int
         init(_ title: String, symbol: String, count: Int) { self.title = title; self.symbol = symbol; self.count = count }
         var body: some View {
-            HStack { Label { Text(title) } icon: { Image(systemName: symbol).foregroundStyle(.secondary) }; Spacer(minLength: 4); Count(count) }.accessibilityElement(children: .combine)
+            HStack { Label { Text(title) } icon: { SidebarSymbol(symbol) }; Spacer(minLength: 4); Count(count) }.accessibilityElement(children: .combine)
         }
     }
 
@@ -49,6 +52,13 @@ struct SidebarView: View {
     }
 }
 
+/// A fixed colour: the hierarchical styles were drawn almost black in a dark sidebar.
+private struct SidebarSymbol: View {
+    var name: String
+    init(_ name: String) { self.name = name }
+    var body: some View { Image(systemName: name).foregroundStyle(Color(nsColor: .secondaryLabelColor)) }
+}
+
 private struct SourceRow: View {
     let node: SourceNode
     var body: some View {
@@ -57,7 +67,7 @@ private struct SourceRow: View {
                 Text(verbatim: node.source.name).lineLimit(1).truncationMode(.middle)
             } icon: {
                 let icon = AppIdentity.icon(node.source)
-                if icon.isTemplate { Image(systemName: AppIdentity.symbol(node.source.kind)).foregroundStyle(.secondary) }
+                if icon.isTemplate { SidebarSymbol(AppIdentity.symbol(node.source.kind)) }
                 else { Image(nsImage: icon).resizable().scaledToFit().frame(width: 18, height: 18) }
             }
             Spacer(minLength: 4)

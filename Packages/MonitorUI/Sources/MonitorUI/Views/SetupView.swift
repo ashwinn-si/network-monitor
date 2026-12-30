@@ -16,6 +16,7 @@ struct SetupView: View {
                 .overlay(alignment: .leading) {
                     if let home = window.home { Button("Back", systemImage: "chevron.left") { window.selection = home }.padding(.leading, 12) }
                 }
+            .overlay(alignment: .trailing) { Button("Guided Setup…") { window.showsGuide = true }.padding(.trailing, 16) }
             Form {
                 switch window.setupPage {
                 case .browser: browser
@@ -132,25 +133,10 @@ struct SetupView: View {
 
     @ViewBuilder private var tabs: some View {
         Section {
-            LabeledContent("Companion extension") {
-                StatusLabel(done: window.store.extensionConnected, yes: "Connected", no: "Not connected")
-            }
             Text("Chrome, Arc, Brave and Edge can show each tab on its own once this extension is loaded. It marks requests with their tab; the mark is removed before anything leaves this Mac.")
                 .foregroundStyle(.secondary)
         } header: { Text("See each tab on its own") }
-        Section("Load it once in each browser") {
-            LabeledContent("1. Find the extension folder") { Button("Show in Finder") { window.store.api.revealExtension() } }
-            LabeledContent("2. Open the extensions page in the browser") {
-                HStack {
-                    Text(verbatim: "chrome://extensions").font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
-                    Button("Copy") { Pasteboard.copy("chrome://extensions") }
-                }
-            }
-            Text("3. Turn on Developer mode.")
-            Text("4. Click Load unpacked and choose the folder.")
-            Text("5. The browser’s traffic must reach this app: use the system proxy or the capture browser.")
-        }
-        Section { Text("Safari and Firefox are shown as a whole. Their tabs can’t be told apart.").foregroundStyle(.secondary) }
+        Section("Browsers on this Mac") { BrowserSetupList(window: window) }
     }
 }
 

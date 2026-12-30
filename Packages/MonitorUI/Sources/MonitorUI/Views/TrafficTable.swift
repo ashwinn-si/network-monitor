@@ -222,7 +222,7 @@ struct TrafficTable: NSViewRepresentable {
 
         static let all = [
             Column(id: .status, title: "Status", width: 54, minWidth: 48),
-            Column(id: .method, title: "Method", width: 62, minWidth: 50),
+            Column(id: .method, title: "Method", width: 68, minWidth: 50),
             Column(id: .host, title: "Host", width: 140, minWidth: 70),
             Column(id: .path, title: "Path", width: 200, minWidth: 90),
             Column(id: .type, title: "Type", width: 46, minWidth: 40),
@@ -302,7 +302,7 @@ private final class TrafficCell: NSTableCellView {
             label.alignment = .right
             label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         case .status: label.font = .monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-        case .method: label.font = .systemFont(ofSize: 11, weight: .semibold)
+        case .method: label.font = .systemFont(ofSize: 12, weight: .semibold)
         default: label.font = .systemFont(ofSize: 12)
         }
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

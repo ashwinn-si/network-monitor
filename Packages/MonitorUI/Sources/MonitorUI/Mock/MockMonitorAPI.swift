@@ -12,6 +12,9 @@ public final class MockMonitorAPI: MonitorAPI {
     /// Makes the throwing methods fail, to try the error messages.
     package var failure: UserFacingError?
 
+    /// Sets the state directly, as if the setup had already been done.
+    package func preset(_ change: (inout SystemStatus) -> Void) { change(&status) }
+
     private var details: [UUID: ExchangeDetail] = [:]
     private var order: [UUID] = []
     private var tabList: [BrowserTab] = []

@@ -138,7 +138,21 @@ package final class WindowModel {
     private(set) var busy: Set<String> = []
     @ObservationIgnored private var workspaces: [SidebarItem: WorkspaceModel] = [:]
 
-    package init(store: MonitorStore, selection: SidebarItem = .all, isWorkspaceWindow: Bool = false) {
+    // The guided setup.
+    package static let guideAtLaunchKey = "guide.showAtLaunch"
+    private static let knownBrowsersKey = "guide.connectedBrowsers"
+    package var showsGuide = false { didSet { if !showsGuide { errorMessage = nil } } }
+    package private(set) var browsers: [GuideBrowser] = []
+    /// The browser whose steps are open.
+    package var browserInSetup: GuideBrowser.ID?
+    private(set) var knownBrowsers: Set<String> = []
+    /// Set by the real app only: opens the guide at launch and remembers which browsers connected.
+    @ObservationIgnored private let defaults: UserDefaults?
+    @ObservationIgnored package var installedBrowsers: @MainActor () -> [GuideBrowser] = GuideBrowser.installed
+
+    package init(store: MonitorStore, selection: SidebarItem = .all, isWorkspaceWindow: Bool = false, launchDefaults: UserDefaults? = nil) {
+        defaults = launchDefaults
+        knownBrowsers = Set(launchDefaults?.stringArray(forKey: Self.knownBrowsersKey) ?? [])
         self.store = store
         self.selection = selection
         home = isWorkspaceWindow ? selection : nil
@@ -152,7 +166,7 @@ package final class WindowModel {
     }
 
     /// Until there is traffic, the main window shows how to get some.
-    package var showsSetup: Bool { selection == .setup || (selection ?? .all) == .all && !store.hasSeenTraffic }
+    package var showsSetup: Bool { selection == .setup || (selection ?? .all) == .all && !store.hasSeenTraffic && !store.status.systemProxy }
 
     package var current: WorkspaceModel? { showsSetup ? nil : workspace(selection ?? .all) }
 
@@ -178,7 +192,58 @@ package final class WindowModel {
     }
 
     func setTrusted(_ on: Bool) { run("trust") { try await self.store.api.setCertificateTrusted(on) } }
-    func openCaptureBrowser() { run("browser") { try await self.store.api.launchCaptureBrowser() } }
+    func openCaptureBrowser() {
+        run("browser") {
+            try await self.store.api.launchCaptureBrowser()
+            self.showsGuide = false
+        }
+    }
+
+    // MARK: Guide
+
+    /// Waits until capture runs or has failed, so the first thing shown is true.
+    package func offerGuideAtLaunch() async {
+        guard let defaults, !store.hasOfferedGuide else { return }
+        store.hasOfferedGuide = true
+        while !store.status.running, store.status.error == nil {
+            do { try await Task.sleep(for: .milliseconds(100)) } catch { store.hasOfferedGuide = false; return }
+        }
+        // The certificate is checked right after the start.
+        try? await Task.sleep(for: .milliseconds(400))
+        guard defaults.object(forKey: Self.guideAtLaunchKey) as? Bool ?? true, !isSetUp else { return }
+        showsGuide = true
+    }
+
+    package var isSetUp: Bool { store.status.certificateTrusted && store.status.systemProxy && !store.connectedBrowsers.isEmpty }
+
+    func findBrowsers() {
+        let found = installedBrowsers()
+        if found != browsers { browsers = found }
+    }
+
+    package func status(of browser: GuideBrowser) -> GuideBrowser.Status {
+        let id = browser.bundleID.lowercased()
+        return store.connectedBrowsers.contains(id) ? .connected : knownBrowsers.contains(id) ? .setUpBefore : .notConnected
+    }
+
+    package func rememberConnectedBrowsers() {
+        guard let defaults, !store.connectedBrowsers.isSubset(of: knownBrowsers) else { return }
+        knownBrowsers.formUnion(store.connectedBrowsers)
+        defaults.set(knownBrowsers.sorted(), forKey: Self.knownBrowsersKey)
+    }
+
+    func revealExtension() { store.api.revealExtension() }
+
+    func setUp(_ browser: GuideBrowser) {
+        browserInSetup = browser.id
+        run("extension") {
+            self.revealExtension()
+            Pasteboard.copy(GuideBrowser.extensionsPage)
+            // Finder comes forward first; the browser should end up in front of it.
+            try await Task.sleep(for: .milliseconds(700))
+            try await browser.openExtensionsPage()
+        }
+    }
 
     func update(_ change: (inout Core.Settings) -> Void) {
         var settings = store.status.settings

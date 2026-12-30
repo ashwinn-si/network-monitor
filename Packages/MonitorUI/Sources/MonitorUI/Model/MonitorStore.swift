@@ -291,10 +291,19 @@ public final class MonitorStore {
     }
 
     package var captureDescription: String {
-        if !status.running { return status.error == nil ? "Not capturing" : "Not capturing: \(status.error!)" }
-        return status.paused ? "Paused" : "Capturing on port \(String(status.settings.port))"
+        CaptureState(status).title
     }
 
     /// Open tabs were reported, so the extension is working.
-    package var extensionConnected: Bool { browsers.contains { $0.tabs.contains { $0.tab?.isOpen == true } } }
+    package var extensionConnected: Bool { !connectedBrowsers.isEmpty }
+
+    /// Lowercase bundle ids of the browsers with open tabs.
+    package var connectedBrowsers: Set<String> {
+        Set(browsers.compactMap { node in
+            node.tabs.contains { $0.tab?.isOpen == true } ? node.source.bundleID?.lowercased() : nil
+        })
+    }
+
+    /// The guide opens by itself once per run, not whenever the window is reopened.
+    @ObservationIgnored var hasOfferedGuide = false
 }
