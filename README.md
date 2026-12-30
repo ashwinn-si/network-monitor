@@ -1,3 +1,5 @@
+<img src="App/Icon/logo.png" width="128" alt="">
+
 # Network Monitor
 
 A native macOS app that shows the HTTP and HTTPS traffic of your browsers, Mac apps
@@ -11,6 +13,14 @@ and phones in one clear window, separate from the browser's developer tools.
 
 Use it only on devices and traffic you are allowed to inspect.
 
+## Install
+
+Needs an Apple silicon Mac with macOS 15 or later.
+
+1. Download the DMG from [Releases](../../releases), open it and drag the app to Applications.
+2. Open the app. macOS blocks it the first time, because it is not signed with an Apple Developer ID.
+3. Go to System Settings > Privacy & Security, scroll down and click **Open Anyway**.
+
 ## Build
 
 Needs macOS 15 or later and Xcode with Swift 6.
@@ -18,11 +28,12 @@ Needs macOS 15 or later and Xcode with Swift 6.
 ```bash
 scripts/build-app.sh
 open "build/Network Monitor.app"
+scripts/make-dmg.sh          # optional: pack it as a DMG
 ```
 
 ## Start capturing
 
-Open **Set Up Capture** in the app:
+A guided setup opens with the app. The same choices are always under **Set Up Capture**:
 
 1. **Capture Browser** opens a separate Chrome window. It changes nothing on your Mac.
 2. **This Mac** captures Safari and other apps. It trusts a certificate made on your Mac and turns on the system proxy. Both can be undone in the app.

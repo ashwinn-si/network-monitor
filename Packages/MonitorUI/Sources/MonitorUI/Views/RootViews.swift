@@ -108,7 +108,7 @@ private struct WindowChrome: ViewModifier {
                 }
             }
             .focusedSceneValue(\.monitorWindow, window)
-            .sheet(isPresented: $window.showsGuide) { GuideView(window: window) }
+            .sheet(isPresented: $window.showsGuide) { GuideView(window: window).background(AllowsQuitting()) }
             .alert("Something Went Wrong", isPresented: Binding(get: { window.errorMessage != nil && !window.showsGuide }, set: { if !$0 { window.errorMessage = nil } })) {
                 Button("OK") {}
             } message: { Text(verbatim: window.errorMessage ?? "") }

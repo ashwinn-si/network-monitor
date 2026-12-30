@@ -171,3 +171,16 @@ struct Banner<Actions: View>: View {
         .background(.quaternary.opacity(0.6))
     }
 }
+
+/// By default macOS refuses to quit an app while a sheet is open. Quitting is how the user gets
+/// their own proxy settings back, so our sheets must never stand in the way.
+struct AllowsQuitting: NSViewRepresentable {
+    final class Probe: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.preventsApplicationTerminationWhenModal = false
+        }
+    }
+    func makeNSView(context: Context) -> Probe { Probe() }
+    func updateNSView(_ view: Probe, context: Context) {}
+}

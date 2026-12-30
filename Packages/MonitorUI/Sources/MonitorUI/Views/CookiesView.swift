@@ -33,7 +33,7 @@ struct CookiesView: View {
         }
         .onAppear { model.refresh() }
         .onChange(of: window.store.cookiesRevision) { model.refresh() }
-        .sheet(item: $workspace.ruleDraft) { draft in RuleEditor(window: window, draft: draft) }
+        .sheet(item: $workspace.ruleDraft) { draft in RuleEditor(window: window, draft: draft).background(AllowsQuitting()) }
     }
 
     private func count(_ n: Int) -> String { n == 1 ? "1 cookie" : "\(n.formatted()) cookies" }
