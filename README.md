@@ -52,4 +52,5 @@ swift test --package-path Packages/Engine
 swift test --package-path Packages/MacSystem
 swift test --package-path Packages/MonitorUI
 node Extension/test/run.js
+Packages/E2E/run.sh   # everything together, in real Chrome
 ```
