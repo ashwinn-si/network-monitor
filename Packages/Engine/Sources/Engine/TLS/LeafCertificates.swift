@@ -32,11 +32,8 @@ final class LeafCertificates: Sendable {
         }
         if let hit { return hit }
 
-        let certificate = try makeCertificate(for: host)
-        var serializer = DER.Serializer()
-        try serializer.serialize(certificate)
         var configuration = TLSConfiguration.makeServerConfiguration(
-            certificateChain: [.certificate(try NIOSSLCertificate(bytes: serializer.serializedBytes, format: .der))],
+            certificateChain: try chain(for: host).map { .certificate($0) },
             privateKey: .privateKey(try NIOSSLPrivateKey(bytes: Array(key.derRepresentation), format: .der)))
         configuration.applicationProtocols = ["http/1.1"]
         let context = try NIOSSLContext(configuration: configuration)
@@ -50,6 +47,15 @@ final class LeafCertificates: Sendable {
             cache.entries[host] = Entry(context: context, renewAfter: Date().addingTimeInterval(180 * 86400), used: cache.clock)
         }
         return context
+    }
+
+    /// The leaf, then our CA. Sending the CA is not optional: the capture browser accepts it by
+    /// its key, and Chrome only compares that key with the certificates it is sent.
+    func chain(for host: String) throws -> [NIOSSLCertificate] {
+        var serializer = DER.Serializer()
+        try serializer.serialize(makeCertificate(for: host))
+        return [try NIOSSLCertificate(bytes: serializer.serializedBytes, format: .der),
+                try NIOSSLCertificate(bytes: ca.certificateDER, format: .der)]
     }
 
     func makeCertificate(for host: String) throws -> Certificate {

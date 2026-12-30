@@ -136,5 +136,8 @@ import X509
         #expect(try leaves.context(for: "a.test") === leaves.context(for: "a.test"))
         for index in 0..<50 { _ = try leaves.context(for: "\(index).test") }
         #expect(leaves.cachedCount <= 8)
+        // Chrome's SPKI exception only works if the CA itself is sent.
+        let chain = try leaves.chain(for: "a.test")
+        #expect(try chain.count == 2 && chain[1].toDERBytes() == proxyCA.certificateDER)
     }
 }
