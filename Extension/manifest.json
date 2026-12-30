@@ -1,0 +1,12 @@
+{
+  "manifest_version": 3,
+  "name": "Network Monitor Tabs",
+  "version": "1.0.0",
+  "description": "Shows the Network Monitor app on this Mac which browser tab each request came from.",
+  "minimum_chrome_version": "120",
+  "background": { "service_worker": "worker.js" },
+  "action": { "default_popup": "popup.html", "default_title": "Network Monitor" },
+  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "permissions": ["declarativeNetRequestWithHostAccess", "webRequest", "proxy", "storage", "alarms"],
+  "host_permissions": ["<all_urls>"]
+}

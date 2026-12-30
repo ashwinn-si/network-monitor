@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Network Monitor</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { width: 250px; margin: 0; padding: 16px; font: 13px/1.45 system-ui, sans-serif; }
+  h1 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+  h1::before { content: ""; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #8e8e93; }
+  .on h1::before { background: #28a745; }
+  p { margin: 0; opacity: .75; }
+</style>
+<body aria-live="polite">
+  <h1 id="state">Checking…</h1>
+  <p id="hint"></p>
+  <script src="popup.js"></script>
+</body>
+</html>
