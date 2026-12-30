@@ -193,7 +193,14 @@ function suspect() {
 }
 
 function checkIfOlderThan(ms) { if (Date.now() - lastCheck > ms) check(); }
-const activity = () => checkIfOlderThan(live ? POLL_MS : IDLE_CHECK_GAP_MS);
+let idleTimer = null;
+function activity() {
+  if (live) return checkIfOlderThan(POLL_MS);
+  const wait = IDLE_CHECK_GAP_MS - (Date.now() - lastCheck);
+  if (wait < 0) { check(); return; }
+  // Too soon to ask again, but do not forget it: capture may have just been turned on.
+  idleTimer ??= setTimeout(() => { idleTimer = null; if (!live) checkIfOlderThan(IDLE_CHECK_GAP_MS - 1); }, wait + 1);
+}
 
 // MARK: Watching traffic (only while connected)
 
