@@ -13,13 +13,27 @@ extension ClientHandler {
             // Refusing makes browsers that try HTTPS first fall back to the plain page.
             return respond(.init(502, "Bad Gateway", "Open http://\(host)/ instead."))
         }
+        // Waiting here covers everything a tunnel can become, even a client that gives up during TLS.
+        phase = .hold
+        peeked = takeUnparsedBytes()
+        waitForSource(needed: false) {
+            guard case .hold = self.phase else { return }
+            self.openTunnel(head, host, port)
+            switch self.phase {
+            case .closing, .closed: return
+            default: if self.inputEnded { self.clientFinishedSending() }
+            }
+            self.resumeReading()
+        }
+    }
+
+    private func openTunnel(_ head: RequestHead, _ host: String, _ port: Int) {
         if shared.isSelf(host, port) {
             source.start()
             let row = beginRow(host: host, port: port, scheme: "https", headers: head.fields)
             shared.store.finish(row, .failed, error: UpstreamError.loop.reason)
             return respond(.init(.loop))
         }
-        peeked = takeUnparsedBytes()
         tunnel = Tunnel(host: host, port: port)
         if shared.isPassthrough(host) {
             source.start()
@@ -149,9 +163,10 @@ extension ClientHandler {
         if let tunnel, tunnel.host != ProxyContext.controlHost {
             let host = tunnel.serverName ?? tunnel.host
             let store = shared.store, reason = ClientTLSFailure.reason(error, host: host)
+            let silent = ClientTLSFailure.isHangUp(error)
             // Repeats are folded per source, so learn the source first.
             source.wait(shared.options.sourceWait) { source in
-                store.tlsFailure(host: host, port: tunnel.port, source: source ?? .unknown, reason: reason)
+                store.tlsFailure(host: host, port: tunnel.port, source: source ?? .unknown, reason: reason, silent: silent)
             }
         }
         close()
@@ -159,6 +174,9 @@ extension ClientHandler {
 }
 
 enum ClientTLSFailure {
+    /// The client left without saying why, as opposed to a TLS alert.
+    static func isHangUp(_ error: any Error) -> Bool { error is IOError || TLSErrorText.isEOF(error) }
+
     static func reason(_ error: any Error, host: String) -> String {
         let advice = "Either this app or device does not trust the Network Monitor certificate yet, or the app pins its own certificates. "
             + "Trust the certificate, or add \(host) to the passthrough hosts."
@@ -167,7 +185,7 @@ enum ClientTLSFailure {
             .contains(where: name.contains) {
             return "The client rejected the certificate. " + advice
         }
-        if error is IOError || TLSErrorText.isEOF(error) {
+        if isHangUp(error) {
             return "The client closed the connection while it was being secured. " + advice
         }
         let detail = name.isEmpty ? "" : " (\(name.replacingOccurrences(of: "_", with: " ").lowercased()))"

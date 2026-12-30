@@ -8,6 +8,9 @@ struct EngineOptions: Sendable {
     var silence = TimeAmount.milliseconds(300)
     /// How long a request may wait to learn its source when a rule depends on it.
     var sourceWait = TimeAmount.seconds(1)
+    /// How long the first request of a local connection may wait for its source in any case. The
+    /// program can only be found while its socket is open, and short-lived ones exit with the answer.
+    var firstWait = TimeAmount.milliseconds(200)
     var connectTimeout = TimeAmount.seconds(15)
     var lookupTimeout = TimeAmount.seconds(15)
     /// Blocking; replaced in tests.

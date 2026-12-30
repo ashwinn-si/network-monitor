@@ -37,6 +37,8 @@ final class ExchangeRecord {
     var messageBytes = 0
     /// Failed TLS handshakes folded into this row.
     var attempts = 1
+    /// A TLS failure guessed from the client hanging up; it never said that it was one.
+    var isGuess = false
 
     init(_ summary: ExchangeSummary) { detail = ExchangeDetail(summary: summary) }
 

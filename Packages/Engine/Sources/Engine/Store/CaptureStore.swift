@@ -17,6 +17,9 @@ final class CaptureStore: Sendable {
         var expectsTabReports = true
         var tabCheckScheduled = false
         var tlsFailures: [String: UUID] = [:]
+        /// Host and source pairs that completed a handshake, and those that hung up once during one.
+        var tlsWorked = Set<String>()
+        var tlsHangUps = Set<String>()
         // Changes not reported yet.
         var changed = Set<UUID>()
         var removed: [UUID] = []
@@ -146,6 +149,7 @@ final class CaptureStore: Sendable {
             state.records.removeAll()
             state.order.removeAll()
             state.tlsFailures.removeAll()
+            state.tlsHangUps.removeAll()
             state.cost = 0
             state.changed.removeAll()
             state.removed.removeAll()
@@ -168,27 +172,42 @@ final class CaptureStore: Sendable {
 
     private func evict(_ state: inout State) {
         while state.order.count > state.maxExchanges || (state.cost > limits.total && state.order.count > 1) {
-            let id = state.order.removeFirst()
-            guard let record = state.records.removeValue(forKey: id) else { continue }
-            state.cost -= record.cost
-            state.changed.remove(id)
-            state.removed.append(id)
-            if record.detail.summary.state == .tlsFailed {
-                state.tlsFailures[Self.failureKey(record.detail.summary.host, record.detail.summary.source.id)] = nil
-            }
-            if let tab = record.detail.summary.tabID, state.tabs.unuse(tab) { state.tabsChanged = true }
+            forget(state.order.removeFirst(), &state)
         }
+    }
+
+    /// `id` must be out of `order` already.
+    private func forget(_ id: UUID, _ state: inout State) {
+        guard let record = state.records.removeValue(forKey: id) else { return }
+        state.cost -= record.cost
+        state.changed.remove(id)
+        state.removed.append(id)
+        if record.detail.summary.state == .tlsFailed {
+            state.tlsFailures[Self.failureKey(record.detail.summary.host, record.detail.summary.source.id)] = nil
+        }
+        if let tab = record.detail.summary.tabID, state.tabs.unuse(tab) { state.tabsChanged = true }
     }
 
     // MARK: Client TLS failures
 
     /// One row per host and source; repeats only raise its count.
-    func tlsFailure(host: String, port: Int, source: Source, reason: String) {
+    /// - Parameter silent: the client just hung up. Browsers do that to spare connections, so it only
+    ///   counts for hosts that never worked, and from the second time on.
+    func tlsFailure(host: String, port: Int, source: Source, reason: String, silent: Bool) {
         let key = Self.failureKey(host, source.id)
+        if silent {
+            let counts = state.with { state in
+                if state.paused || state.tlsWorked.contains(key) { return false }
+                if state.tlsHangUps.count >= Self.tlsMemory { state.tlsHangUps.removeAll() }
+                return !state.tlsHangUps.insert(key).inserted
+            }
+            guard counts else { return }
+        }
         let known = state.with { state in state.tlsFailures[key].flatMap { state.records[$0] == nil ? nil : $0 } }
         if let known, !isPaused {
             update(known) { record in
                 record.attempts += 1
+                if !silent { record.isGuess = false }
                 record.detail.summary.error = "\(reason) (\(record.attempts) attempts)"
             }
             return
@@ -196,16 +215,31 @@ final class CaptureStore: Sendable {
         let id = begin { seq in
             var row = ExchangeSummary(seq: seq, source: source, method: "CONNECT", scheme: "https", host: host, port: port, path: "")
             row.state = .tlsFailed
-            row.error = reason
+            row.error = silent ? "\(reason) (2 attempts)" : reason
             return row
         }
-        if let id { state.with { $0.tlsFailures[key] = id } }
+        guard let id else { return }
+        state.with { state in
+            state.tlsFailures[key] = id
+            state.records[id]?.attempts = silent ? 2 : 1
+            state.records[id]?.isGuess = silent
+        }
     }
 
-    /// The host works now; a later failure is news again.
+    /// The host works now; a later failure is news again. A row that was only a guess was wrong.
     func tlsSucceeded(host: String, source: Source) {
-        state.with { _ = $0.tlsFailures.removeValue(forKey: Self.failureKey(host, source.id)) }
+        let key = Self.failureKey(host, source.id)
+        change { state in
+            if state.tlsWorked.count >= Self.tlsMemory { state.tlsWorked.removeAll() }
+            state.tlsWorked.insert(key)
+            state.tlsHangUps.remove(key)
+            guard let id = state.tlsFailures.removeValue(forKey: key), state.records[id]?.isGuess == true else { return }
+            state.order.removeAll { $0 == id }
+            forget(id, &state)
+        }
     }
+
+    private static let tlsMemory = 10_000
 
     private static func failureKey(_ host: String, _ source: String) -> String { host + "|" + source }
 

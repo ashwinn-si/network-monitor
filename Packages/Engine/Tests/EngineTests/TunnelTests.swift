@@ -193,6 +193,65 @@ func frame(_ text: [UInt8], opcode: UInt8 = 1, final: Bool = true, compressed: B
         #expect(harness.engine.exchanges().count == 1)
     }
 
+    /// Chrome drops spare connections in the middle of the handshake.
+    @Test func silentHangUpsOnlyCountWhenNothingElseWorks() async throws {
+        let server = try await TestServer.http(tls: "localhost") { wire, _ in wire.send(ok("x")) }
+        let harness = try await Harness()
+        /// A genuine ClientHello, taken from a client whose server hangs up.
+        func hello(_ name: String) async throws -> ByteBuffer {
+            let bytes = Locked(ByteBuffer())
+            let trap = try await TestServer.raw { wire, new in
+                bytes.with { _ = $0.writeImmutableBuffer(new) }
+                wire.close()
+            }
+            try? await TestClient.connect(trap.port).startTLS(name)
+            return bytes.with { $0 }
+        }
+        func hangUp(_ host: String, reset: Bool = false) async throws {
+            let client = try await harness.client()
+            try await client.openTunnel("\(host):\(server.port)")
+            let greeting = try await hello(host)
+            client.wire.send(greeting)
+            try await eventually("the proxy's certificate") { client.wire.state.with { $0.bytes.readableBytes } > 500 ? true : nil }
+            if reset { client.wire.reset() } else { client.wire.close() }
+        }
+        _ = try await harness.secureClient("localhost", server.port, name: "localhost")
+        for reset in [false, true, false] { try await hangUp("localhost", reset: reset) }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(harness.engine.exchanges().isEmpty)
+        // An app that never gets further shows up from the second time on.
+        try await hangUp("silent.test")
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(harness.engine.exchanges().isEmpty)
+        try await hangUp("silent.test", reset: true)
+        let row = try await harness.row().summary
+        #expect(row.host == "silent.test" && row.state == .tlsFailed && row.error?.contains("(2 attempts)") == true, "\(row)")
+    }
+
+    @Test func hangUpsAreRememberedPerHostAndSource() {
+        let store = CaptureStore(maxExchanges: 10, limits: .init(), tabReportTimeout: 30) { _ in }
+        let other = Source(id: "app:other", name: "Other", kind: .app)
+        func fail(_ host: String, _ source: Source = testSource, silent: Bool = true) {
+            store.tlsFailure(host: host, port: 443, source: source, reason: "why", silent: silent)
+        }
+        fail("a.test"); fail("a.test", other); fail("b.test")
+        #expect(store.exchanges().isEmpty)
+        fail("a.test") // A pinning app that closes silently keeps trying.
+        #expect(store.exchanges().map(\.error) == ["why (2 attempts)"])
+        fail("a.test")
+        #expect(store.exchanges().map(\.error) == ["why (3 attempts)"])
+        // It does work, so the guess was wrong.
+        store.tlsSucceeded(host: "a.test", source: testSource)
+        fail("a.test"); fail("a.test")
+        #expect(store.exchanges().isEmpty)
+        // An alert is never a guess: recorded at once, and it stays.
+        fail("a.test", silent: false)
+        store.tlsSucceeded(host: "a.test", source: testSource)
+        #expect(store.exchanges().map(\.error) == ["why"])
+        fail("a.test", other)
+        #expect(store.exchanges().count == 2, "the other app has its own count")
+    }
+
     @Test func hangingUpDuringTheHandshake() async throws {
         let harness = try await Harness()
         // Leaving before any TLS is normal for browsers and not worth a row.

@@ -51,11 +51,9 @@ final class Transaction: ClientRequest, UpstreamOwner {
     func start() {
         HopByHop.clean(&head.fields, upgrade: upgrade != nil, framing: framing)
         beginRow()
-        if shared.isSelf(destination.address, destination.port) { return fail(.loop) }
-        if client.source.source == nil, CookieRules.needsSource(shared.rules.all, host: destination.host) {
-            client.source.wait(shared.options.sourceWait) { _ in self.send() }
-        } else {
-            send()
+        client.waitForSource(needed: CookieRules.needsSource(shared.rules.all, host: destination.host)) {
+            guard !self.over else { return }
+            if self.shared.isSelf(self.destination.address, self.destination.port) { self.fail(.loop) } else { self.send() }
         }
     }
 

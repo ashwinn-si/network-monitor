@@ -1,7 +1,7 @@
 import Core
 import NIOCore
 
-/// Finds out who opened a connection: once, without holding up its traffic.
+/// Finds out who opened a connection: once, holding up its traffic briefly at most.
 final class SourceLookup {
     private(set) var source: Source?
     private var connection: ClientConnection
@@ -10,6 +10,7 @@ final class SourceLookup {
     private var started = false
     private var waiting: [Int: (Source) -> Void] = [:]
     private var nextID = 0
+    private var waitedOnce = false
 
     init(_ connection: ClientConnection, eventLoop: any EventLoop, resolver: @escaping SourceResolver) {
         self.connection = connection
@@ -41,6 +42,13 @@ final class SourceLookup {
         if let source { return action(source) }
         waiting[nextID] = action
         nextID += 1
+    }
+
+    /// Like `wait` the first time. Later calls continue at once, known or not.
+    func waitOnce(_ limit: TimeAmount, _ action: @escaping (Source?) -> Void) {
+        if waitedOnce { return action(source) }
+        waitedOnce = true
+        wait(limit, action)
     }
 
     /// Like `whenKnown`, but gives up after `limit` and continues with nil.

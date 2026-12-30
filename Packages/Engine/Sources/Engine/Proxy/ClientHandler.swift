@@ -21,7 +21,7 @@ final class ClientHandler: ChannelDuplexHandler {
     typealias OutboundIn = ByteBuffer
     typealias OutboundOut = ByteBuffer
 
-    enum Phase { case http, peek, handshake, relay(Relay), closing, closed }
+    enum Phase { case http, hold, peek, handshake, relay(Relay), closing, closed }
     /// What the client asked for with CONNECT.
     struct Tunnel { var host: String; var port: Int; var serverName: String?; var tls = false }
 
@@ -115,6 +115,18 @@ final class ClientHandler: ChannelDuplexHandler {
             let transaction = Transaction(self, head, framing, destination, tabID: tabID)
             request = transaction
             transaction.start()
+        }
+    }
+
+    /// Runs `action` once the source is known, or has taken too long. Without a rule that depends on
+    /// it, only the first request of a local connection waits; other devices can be told apart later.
+    func waitForSource(needed: Bool, _ action: @escaping () -> Void) {
+        if needed {
+            source.wait(shared.options.sourceWait) { _ in action() }
+        } else if isLocal {
+            source.waitOnce(shared.options.firstWait) { _ in action() }
+        } else {
+            action()
         }
     }
 
@@ -262,6 +274,7 @@ final class ClientHandler: ChannelDuplexHandler {
         case .http:
             guard let request else { return true }
             return requestComplete ? parser.bufferedBytes < Self.bufferLimit : request.acceptsRequestBytes
+        case .hold: return peeked.readableBytes < Self.bufferLimit
         case .relay(let relay): return relay.acceptsClientBytes
         default: return true
         }
@@ -292,6 +305,7 @@ final class ClientHandler: ChannelDuplexHandler {
         case .http:
             parser.feed(bytes)
             process()
+        case .hold: peeked.writeImmutableBuffer(bytes)
         case .peek:
             peeked.writeImmutableBuffer(bytes)
             inspect()
@@ -314,7 +328,7 @@ final class ClientHandler: ChannelDuplexHandler {
         }
     }
 
-    private func clientFinishedSending() {
+    func clientFinishedSending() {
         switch phase {
         case .http:
             guard let request else { return closeGracefully() }
@@ -327,6 +341,7 @@ final class ClientHandler: ChannelDuplexHandler {
             } else {
                 watchHalfClosed()
             }
+        case .hold: break // Looked at again when the wait is over.
         case .peek:
             guard peeked.readableBytes > 0 else { return close() }
             startRelay().clientInputClosed()

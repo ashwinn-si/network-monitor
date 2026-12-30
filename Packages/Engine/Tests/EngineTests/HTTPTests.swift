@@ -227,24 +227,102 @@ import Testing
         #expect(try await direct.reply().status == 400)
     }
 
-    @Test func slowSourceNeverDelaysTraffic() async throws {
+    @Test func slowSourceDelaysAtMostTheCapOnce() async throws {
         let calls = Locked(0)
         let harness = try await Harness(resolver: { _ in
             calls.with { $0 += 1 }
-            try? await Task.sleep(for: .milliseconds(700))
+            try? await Task.sleep(for: .milliseconds(900))
             return testSource
         })
         let server = try await TestServer.http { wire, _ in wire.send(ok("fast")) }
+        func time(_ client: TestClient, _ target: String) async throws -> Double {
+            let start = Date()
+            client.send("GET \(target) HTTP/1.1\r\nHost: 127.0.0.1:\(server.port)\r\nCookie: a=1\r\n\r\n")
+            _ = try await client.reply()
+            return Date().timeIntervalSince(start)
+        }
         let client = try await harness.client()
+        let first = try await time(client, "http://127.0.0.1:\(server.port)/")
+        #expect(first > 0.15 && first < 0.4)
+        #expect(try await time(client, "http://127.0.0.1:\(server.port)/") < 0.1)
+        #expect(harness.engine.exchanges().allSatisfy { $0.source == .unknown })
+        // In a tunnel the CONNECT has done the waiting.
+        let tunnel = try await harness.client()
         let start = Date()
-        for _ in 1...2 {
-            client.send("GET http://127.0.0.1:\(server.port)/ HTTP/1.1\r\nHost: x\r\nCookie: a=1\r\n\r\n")
+        try await tunnel.openTunnel("127.0.0.1:\(server.port)")
+        let opened = Date().timeIntervalSince(start)
+        #expect(opened > 0.15 && opened < 0.4)
+        #expect(try await time(tunnel, "/") < 0.1)
+        #expect(try await harness.row(2).summary.source == testSource)
+        #expect(calls.with { $0 } == 2)
+        #expect(harness.engine.cookies().map(\.source) == [testSource])
+    }
+
+    /// The real lookup finds a program only while its socket is open.
+    @Test func shortLivedProgramsAreIdentified() async throws {
+        let gone = Locked(false)
+        let harness = try await Harness(configure: { $0.passthroughHosts = ["localhost"] }, resolver: { _ in
+            try? await Task.sleep(for: .milliseconds(60))
+            return gone.with { $0 } ? .unknown : testSource
+        })
+        let server = try await TestServer.http { wire, _ in wire.send(ok("x")) }
+        let raw = try await TestServer.raw { wire, bytes in wire.send(bytes) }
+        func run(_ body: (TestClient) async throws -> Void) async throws {
+            gone.with { $0 = false }
+            let client = try await harness.client()
+            try await body(client)
+            gone.with { $0 = true }
+            client.wire.reset()
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        try await run { client in
+            client.send("GET http://127.0.0.1:\(server.port)/ HTTP/1.1\r\nHost: x\r\n\r\n")
             _ = try await client.reply()
         }
-        #expect(Date().timeIntervalSince(start) < 0.5)
-        #expect(harness.engine.exchanges().allSatisfy { $0.source == .unknown })
-        #expect(try await harness.row(1).summary.source == testSource)
-        #expect(calls.with { $0 } == 1)
-        #expect(harness.engine.cookies().map(\.source) == [testSource])
+        for host in ["localhost", "127.0.0.1"] { // Passthrough, then an unknown protocol.
+            try await run { client in
+                try await client.openTunnel("\(host):\(raw.port)")
+                client.wire.send([0, 1])
+                try await eventually("echo") { client.wire.state.with { $0.bytes.readableBytes } == 2 ? true : nil }
+            }
+        }
+        try await run { client in
+            try await client.openTunnel("pinned.test:443")
+            await #expect(throws: (any Error).self) { try await client.startTLS("pinned.test", trusting: nil) }
+        }
+        #expect(harness.engine.exchanges().map(\.source) == Array(repeating: testSource, count: 4))
+        #expect(harness.engine.exchanges().last?.state == .tlsFailed)
+    }
+
+    @Test func otherDevicesDoNotWaitForTheirSource() async throws {
+        guard let address = lanAddress() else { return } // No network: nothing to test with.
+        let harness = try await Harness(configure: { $0.allowLAN = true }, resolver: { _ in
+            try? await Task.sleep(for: .milliseconds(700))
+            return testSource
+        })
+        let server = try await TestServer.http(host: address) { wire, _ in wire.send(ok("x")) }
+        let phone = try await TestClient.connect(harness.port, host: address)
+        let start = Date()
+        try await phone.openTunnel("\(address):\(server.port)")
+        phone.send("GET / HTTP/1.1\r\nHost: x\r\n\r\n")
+        #expect(try await phone.reply().text == "x")
+        #expect(Date().timeIntervalSince(start) < 0.15)
+        #expect(try await harness.row().summary.source == testSource)
+    }
+
+    @Test func eagerAndHalfClosingTunnelClientsSurviveTheWait() async throws {
+        let harness = try await Harness(resolver: { _ in
+            try? await Task.sleep(for: .milliseconds(100))
+            return testSource
+        })
+        let raw = try await TestServer.raw { wire, bytes in wire.send(bytes) }
+        let client = try await harness.client()
+        // Everything at once, without waiting for the 200.
+        client.send("CONNECT 127.0.0.1:\(raw.port) HTTP/1.1\r\n\r\n\u{0}abc")
+        client.wire.endOutput()
+        #expect(try await client.read(until: "\r\n\r\n").hasPrefix("HTTP/1.1 200"))
+        try await client.waitForEnd()
+        try await eventually("the bytes") { raw.wires.first?.ended == true ? true : nil }
+        #expect(try await harness.row().summary.requestSize == 4)
     }
 }
