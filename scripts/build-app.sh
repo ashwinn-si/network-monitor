@@ -9,6 +9,7 @@ app="build/Network Monitor.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp App/Info.plist "$app/Contents/Info.plist"
+cp App/Icon/AppIcon.icns "$app/Contents/Resources/"
 cp "$bin/NetworkMonitor" "$app/Contents/MacOS/"
 for bundle in "$bin"/*.bundle; do
   [ -e "$bundle" ] && cp -R "$bundle" "$app/Contents/Resources/"
